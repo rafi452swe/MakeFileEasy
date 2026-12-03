@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="mfe-bg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="60%" stop-color="#FFB52E"/>
+      <stop offset="100%" stop-color="#FFC857"/>
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="11" fill="url(#mfe-bg)"/>
+  <!-- Document silhouette with folded corner -->
+  <path d="M12.5 9.5C12.5 8.67 13.17 8 14 8H22.2L28.5 14.3V29.5C28.5 30.33 27.83 31 27 31H14C13.17 31 12.5 30.33 12.5 29.5V9.5Z" fill="#FFFFFF" fill-opacity="0.96"/>
+  <path d="M22.2 8V13.3C22.2 13.85 22.65 14.3 23.2 14.3H28.5L22.2 8Z" fill="#FDE6B8"/>
+  <!-- Subtle conversion arrow inside document -->
+  <path d="M16.2 21.5H23.8M23.8 21.5L20.9 18.6M23.8 21.5L20.9 24.4" stroke="#F97316" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16.2 25.5H20.2" stroke="#25212B" stroke-opacity="0.28" stroke-width="2" stroke-linecap="round"/>
+</svg>

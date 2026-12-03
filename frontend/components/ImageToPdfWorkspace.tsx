@@ -49,6 +49,7 @@ import {
   uploadImages,
 } from "@/lib/api";
 import { formatBytes, hasAllowedExtension } from "@/lib/format";
+import { BackLink } from "@/components/BackLink";
 
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 const IMAGE_ACCEPT = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
@@ -395,14 +396,22 @@ export function ImageToPdfWorkspace() {
     images.every((i) => i.status === "ready");
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+      {/* Top-left Back Navigation */}
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <BackLink label="Back to All Categories" href="/" accent="image" />
+        {job?.status === "done" && (
+          <BackLink
+            label="Back to Image to PDF"
+            onClick={() => setJob(null)}
+            accent="image"
+          />
+        )}
+      </div>
+
       {/* Page Header */}
-      <div className="text-center sm:text-left">
-        <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold" style={{ backgroundColor: ACCENT_SOFT, color: ACCENT }}>
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>Automatic Scan &amp; Enhancement</span>
-        </div>
-        <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text)] sm:text-3xl">
+      <div className="text-left">
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)] sm:text-3xl">
           Convert Images to PDF
         </h1>
         <p className="mt-2 text-sm text-[var(--text-muted)] sm:text-base">

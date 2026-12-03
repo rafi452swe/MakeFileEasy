@@ -2,69 +2,47 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-export type ThemeMode = "light" | "dark" | "system";
+export type ThemeMode = "light" | "dark";
 
 interface ThemeContextValue {
   theme: ThemeMode;
-  resolvedTheme: "light" | "dark";
   setTheme: (mode: ThemeMode) => void;
 }
 
 const STORAGE_KEY = "mfe-theme";
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "system",
-  resolvedTheme: "light",
+  theme: "light",
   setTheme: () => {},
 });
 
-function getSystemTheme(): "light" | "dark" {
-  if (typeof window === "undefined" || !window.matchMedia) return "light";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
-function applyTheme(mode: ThemeMode): "light" | "dark" {
-  const resolved = mode === "system" ? getSystemTheme() : mode;
+function applyTheme(mode: ThemeMode): void {
   if (typeof document !== "undefined") {
-    document.documentElement.classList.toggle("dark", resolved === "dark");
+    document.documentElement.classList.toggle("dark", mode === "dark");
     document.documentElement.dataset.theme = mode;
   }
-  return resolved;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>("system");
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
+  const [theme, setThemeState] = useState<ThemeMode>("light");
 
   useEffect(() => {
-    let initial: ThemeMode = "system";
+    let initial: ThemeMode = "light";
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === "light" || saved === "dark" || saved === "system") {
+      if (saved === "dark" || saved === "light") {
         initial = saved;
       }
     } catch {
       // ignore storage errors
     }
     setThemeState(initial);
-    setResolvedTheme(applyTheme(initial));
+    applyTheme(initial);
   }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => {
-      if (theme === "system") {
-        setResolvedTheme(applyTheme("system"));
-      }
-    };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [theme]);
 
   const setTheme = (mode: ThemeMode) => {
     setThemeState(mode);
-    setResolvedTheme(applyTheme(mode));
+    applyTheme(mode);
     try {
       window.localStorage.setItem(STORAGE_KEY, mode);
     } catch {
@@ -73,7 +51,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme }}>
       {children}
     </ThemeContext.Provider>
   );

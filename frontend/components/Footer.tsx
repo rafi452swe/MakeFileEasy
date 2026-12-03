@@ -2,41 +2,43 @@
 
 import Link from "next/link";
 import { Mail, ShieldCheck } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 
 export function Footer() {
   return (
-    <footer className="mt-auto border-t border-[var(--border)] bg-[var(--bg-subtle)] transition-colors">
+    <footer className="mt-auto border-t border-[var(--border)] bg-[var(--bg-subtle)]/80 transition-colors">
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <Link
               href="/"
-              className="text-lg font-semibold tracking-tight text-[var(--text)] hover:opacity-80"
+              className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-[var(--text)] transition-opacity hover:opacity-85"
             >
-              MakeFileEasy
+              <BrandLogo size={30} />
+              <span>MakeFileEasy</span>
             </Link>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
+            <p className="mt-2 text-sm text-[var(--text-muted)]">
               Convert. Merge. Compress. Done.
             </p>
           </div>
 
           <div className="flex flex-col gap-2 text-sm text-[var(--text-muted)] sm:items-end">
-            <p className="font-medium text-[var(--text)]">
+            <p className="font-semibold text-[var(--text)]">
               Made by Md. Rafiul Islam Akanda
             </p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
               <a
                 href="mailto:ulrafi318@gmail.com"
-                className="inline-flex items-center gap-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+                className="inline-flex items-center gap-1.5 text-[var(--text-muted)] transition-colors hover:text-[#F97316]"
               >
-                <Mail className="h-3.5 w-3.5" />
+                <Mail className="h-3.5 w-3.5 text-[#F97316]" />
                 <span>ulrafi318@gmail.com</span>
               </a>
               <Link
                 href="/privacy"
-                className="inline-flex items-center gap-1.5 text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+                className="inline-flex items-center gap-1.5 text-[var(--text-muted)] transition-colors hover:text-[#F97316]"
               >
-                <ShieldCheck className="h-3.5 w-3.5" />
+                <ShieldCheck className="h-3.5 w-3.5 text-[#F97316]" />
                 <span>Privacy &amp; Security</span>
               </Link>
             </div>

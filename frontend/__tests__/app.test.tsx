@@ -7,6 +7,7 @@ import { Footer } from "@/components/Footer";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToolWorkspace } from "@/components/ToolWorkspace";
 import { ImageToPdfWorkspace } from "@/components/ImageToPdfWorkspace";
+import { CategoryPageView } from "@/components/CategoryPageView";
 import { getTool } from "@/lib/tools";
 
 function renderWithTheme(ui: React.ReactElement) {
@@ -22,7 +23,9 @@ describe("MakeFileEasy frontend", () => {
   it("renders exactly four category cards on the minimal homepage", () => {
     render(<HomePage />);
     expect(screen.getByRole("heading", { name: "MakeFileEasy" })).toBeInTheDocument();
-    expect(screen.getByText("Convert. Merge. Compress. Done.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Make Your Files Easy. Make Your Life Easier 🖤")
+    ).toBeInTheDocument();
 
     const links = screen.getAllByRole("link");
     expect(links).toHaveLength(4);
@@ -60,11 +63,12 @@ describe("MakeFileEasy frontend", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("toggles dark mode, light mode, and system default and persists preference", () => {
+  it("toggles dark mode and light mode without System Default and persists preference", () => {
     renderWithTheme(<Navbar />);
     const themeBtn = screen.getByRole("button", { name: "Switch theme" });
 
     fireEvent.click(themeBtn);
+    expect(screen.queryByRole("menuitemradio", { name: "System Default" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Dark Mode" }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(window.localStorage.getItem("mfe-theme")).toBe("dark");
@@ -73,10 +77,6 @@ describe("MakeFileEasy frontend", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Light Mode" }));
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(window.localStorage.getItem("mfe-theme")).toBe("light");
-
-    fireEvent.click(themeBtn);
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "System Default" }));
-    expect(window.localStorage.getItem("mfe-theme")).toBe("system");
   });
 
   it("renders mobile hamburger menu", () => {
@@ -124,5 +124,27 @@ describe("MakeFileEasy frontend", () => {
     const badImg = new File(["GIF89a"], "anim.gif", { type: "image/gif" });
     fireEvent.change(input, { target: { files: [badImg] } });
     expect(screen.getByRole("alert")).toHaveTextContent(/unsupported format/i);
+
+    const backLink = screen.getByRole("link", { name: "Back to All Categories" });
+    expect(backLink).toHaveAttribute("href", "/");
+  });
+
+  it("renders clearly visible Back Navigation links on category and tool pages", () => {
+    const { unmount } = render(
+      <CategoryPageView categoryId="convert" subtitle="Choose a converter." />
+    );
+    expect(screen.getByRole("link", { name: "Back to All Categories" })).toHaveAttribute("href", "/");
+    unmount();
+
+    const { unmount: unmountConvert } = render(<ToolWorkspace tool={getTool("word-to-pdf")!} />);
+    expect(screen.getByRole("link", { name: "Back to Convert Files" })).toHaveAttribute("href", "/convert");
+    unmountConvert();
+
+    const { unmount: unmountMerge } = render(<ToolWorkspace tool={getTool("merge-pdf")!} />);
+    expect(screen.getByRole("link", { name: "Back to Merge Files" })).toHaveAttribute("href", "/merge");
+    unmountMerge();
+
+    render(<ToolWorkspace tool={getTool("compress-pdf")!} />);
+    expect(screen.getByRole("link", { name: "Back to Compress Files" })).toHaveAttribute("href", "/compress");
   });
 });

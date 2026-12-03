@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import {
   DndContext,
   DragEndEvent,
@@ -22,7 +21,6 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   AlertCircle,
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   CheckCircle2,
   Download,
@@ -46,6 +44,7 @@ import {
 } from "@/lib/api";
 import { formatBytes, hasAllowedExtension } from "@/lib/format";
 import { ToolMeta, getCategory } from "@/lib/tools";
+import { BackLink } from "@/components/BackLink";
 
 interface QueuedFile {
   uid: string;
@@ -336,15 +335,15 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
   const resultNote = typeof details.note === "string" ? details.note : null;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
       {/* Back link */}
-      <Link
-        href={category.href}
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        <span>Back to {category.title}</span>
-      </Link>
+      <div>
+        <BackLink
+          label={`Back to ${category.title}`}
+          href={category.href}
+          accent={tool.category}
+        />
+      </div>
 
       {/* Header */}
       <div className="mt-5">

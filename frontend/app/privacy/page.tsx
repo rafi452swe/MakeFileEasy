@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft, Clock, Lock, ShieldCheck, Trash2 } from "lucide-react";
+import { Clock, Lock, ShieldCheck, Trash2 } from "lucide-react";
+import { BackLink } from "@/components/BackLink";
 
 export const metadata: Metadata = {
   title: "Privacy & Security",
@@ -32,14 +32,10 @@ const POINTS = [
 
 export default function PrivacyPage() {
   return (
-    <section className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
-      <Link
-        href="/"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        <span>Back to Home</span>
-      </Link>
+    <section className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+      <div>
+        <BackLink label="Back to All Categories" href="/" accent="brand" />
+      </div>
 
       <h1 className="mt-5 text-2xl font-semibold tracking-tight text-[var(--text)] sm:text-3xl">
         Privacy &amp; File Security

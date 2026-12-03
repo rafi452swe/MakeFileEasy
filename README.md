@@ -187,7 +187,33 @@ docker run -d --name makefileeasy-backend \
 | Variable | Where | Default | Description |
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | Frontend (Netlify) | `http://localhost:8000` | Base URL of the FastAPI backend |
+| `NEXTAUTH_URL` | Frontend (Netlify) | `http://localhost:3000` | Public URL of the Next.js frontend |
+| `NEXTAUTH_SECRET` | Frontend (Netlify) | *(required for auth)* | Random 32+ byte secret encrypting session cookies |
+| `GOOGLE_CLIENT_ID` | Frontend (Netlify) | *(optional)* | Google OAuth 2.0 Client ID |
+| `GOOGLE_CLIENT_SECRET` | Frontend (Netlify) | *(optional)* | Google OAuth 2.0 Client Secret |
 | `CORS_ALLOWED_ORIGINS` | Backend | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed frontend origins |
+
+### Google OAuth Setup (Optional — Guests Always Have Full Access)
+
+MakeFileEasy uses **NextAuth.js** with the **Google OAuth 2.0** provider and encrypted HttpOnly JWT session cookies (no Google passwords are ever stored).
+
+1. Open [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials).
+2. Configure the **OAuth consent screen** (External, add your app name `MakeFileEasy` and contact email).
+3. Click **Create Credentials → OAuth client ID → Web application**.
+4. Add **Authorized JavaScript origins**:
+   - `http://localhost:3000` (local development)
+   - `https://<your-netlify-site>.netlify.app` (production)
+5. Add **Authorized redirect URIs**:
+   - `http://localhost:3000/api/auth/callback/google`
+   - `https://<your-netlify-site>.netlify.app/api/auth/callback/google`
+6. Copy the **Client ID** and **Client Secret** into `frontend/.env.local` (and into Netlify's Environment Variables for production):
+   ```env
+   NEXTAUTH_URL=http://localhost:3000
+   NEXTAUTH_SECRET=<generate with: openssl rand -base64 32>
+   GOOGLE_CLIENT_ID=<your-client-id>
+   GOOGLE_CLIENT_SECRET=<your-client-secret>
+   ```
+7. Restart the frontend dev server. Users can now **Sign up with Google**, **Log in with Google**, view their profile at `/account`, and **Log out**, while guest users continue to have full access to every tool without registering.
 | `MAX_UPLOAD_SIZE` | Backend | `52428800` (50 MB) | Max size per uploaded file in bytes |
 | `MAX_TOTAL_UPLOAD_SIZE` | Backend | `157286400` (150 MB) | Max combined upload size per request |
 | `FILE_RETENTION_MINUTES` | Backend | `30` | Minutes before generated files are auto-deleted |
