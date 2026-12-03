@@ -33,36 +33,37 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import {
-  ApiError,
-  ImageItem,
-  JobStatus,
-  MAX_UPLOAD_BYTES,
-  clearImageSession,
-  convertImagesToPdf,
-  deleteJob,
-  getJobStatus,
-  getSessionImages,
-  imageThumbUrl,
-  jobDownloadUrl,
-  removeSessionImage,
-  uploadImages,
-} from "@/lib/api";
+import { MAX_UPLOAD_BYTES } from "@/lib/api";
 import { formatBytes, hasAllowedExtension } from "@/lib/format";
 import { BackLink } from "@/components/BackLink";
+import {
+  ProcessedOutput,
+  ProcessingError,
+  buildImagesPdfClient,
+  processUploadedImageClient,
+} from "@/lib/processors";
 
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 const IMAGE_ACCEPT = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
 const ACCENT = "#A855F7";
 const ACCENT_SOFT = "rgba(168, 85, 247, 0.12)";
 
-interface LocalImageCard extends ImageItem {
-  localPreviewUrl?: string;
+interface LocalImageCard {
+  id: string;
+  name: string;
+  size: number;
+  status: "processing" | "ready" | "error";
+  error?: string;
+  note?: string;
+  cropped: boolean;
+  width: number;
+  height: number;
+  previewUrl: string;
+  jpegBytes?: Uint8Array;
 }
 
 function SortableImageCard({
   item,
-  session,
   index,
   total,
   onMove,
@@ -70,7 +71,6 @@ function SortableImageCard({
   disabled,
 }: {
   item: LocalImageCard;
-  session: string;
   index: number;
   total: number;
   onMove: (from: number, to: number) => void;
@@ -86,9 +86,6 @@ function SortableImageCard({
     opacity: isDragging ? 0.65 : 1,
   };
 
-  const previewSrc =
-    item.status === "ready" ? imageThumbUrl(session, item.id) : item.localPreviewUrl;
-
   return (
     <div
       ref={setNodeRef}
@@ -97,10 +94,10 @@ function SortableImageCard({
     >
       {/* Thumbnail area */}
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-[var(--bg-subtle)]">
-        {previewSrc ? (
+        {item.previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={previewSrc}
+            src={item.previewUrl}
             alt={item.name}
             className="h-full w-full object-contain p-2"
           />
@@ -197,61 +194,45 @@ function SortableImageCard({
 
 export function ImageToPdfWorkspace() {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [session, setSession] = useState<string | null>(null);
   const [images, setImages] = useState<LocalImageCard[]>([]);
   const [draggingOver, setDraggingOver] = useState(false);
 
-  const [uploading, setUploading] = useState(false);
-  const [uploadPct, setUploadPct] = useState(0);
   const [converting, setConverting] = useState(false);
-  const [job, setJob] = useState<JobStatus | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [stage, setStage] = useState("Creating PDF...");
+  const [pdfResult, setPdfResult] = useState<ProcessedOutput | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const imagePollRef = useRef<number | null>(null);
-  const jobPollRef = useRef<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // Clean up object URLs & timers on unmount
+  // Clean up object URLs on unmount
+  const imagesRef = useRef<LocalImageCard[]>([]);
+  imagesRef.current = images;
   useEffect(() => {
     return () => {
-      if (imagePollRef.current !== null) window.clearTimeout(imagePollRef.current);
-      if (jobPollRef.current !== null) window.clearTimeout(jobPollRef.current);
+      imagesRef.current.forEach((i) => {
+        if (i.previewUrl) URL.revokeObjectURL(i.previewUrl);
+      });
     };
   }, []);
 
-  // Poll session while any image is still auto-enhancing
-  const anyProcessing = images.some((i) => i.status === "processing");
   useEffect(() => {
-    if (!session || !anyProcessing) return;
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const res = await getSessionImages(session);
-        if (cancelled) return;
-        const byId = new Map(res.images.map((im) => [im.id, im]));
-        setImages((prev) =>
-          prev.map((item) => {
-            const updated = byId.get(item.id);
-            return updated ? { ...item, ...updated } : item;
-          })
-        );
-      } catch {
-        // retry on next tick
-      }
-      if (!cancelled) {
-        imagePollRef.current = window.setTimeout(poll, 450);
-      }
-    };
-    imagePollRef.current = window.setTimeout(poll, 350);
     return () => {
-      cancelled = true;
-      if (imagePollRef.current !== null) window.clearTimeout(imagePollRef.current);
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     };
-  }, [session, anyProcessing]);
+  }, [downloadUrl]);
+
+  const clearPdfResult = useCallback(() => {
+    setDownloadUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setPdfResult(null);
+  }, []);
 
   const handleFiles = useCallback(
     async (incoming: FileList | File[]) => {
@@ -282,34 +263,65 @@ export function ImageToPdfWorkspace() {
       }
       if (!valid.length) return;
 
-      const localUrls = valid.map((f) => URL.createObjectURL(f));
-      setUploading(true);
-      setUploadPct(0);
-      try {
-        const res = await uploadImages(valid, session, (pct) => setUploadPct(pct));
-        setSession(res.session);
-        if (res.errors.length) {
-          setError(res.errors.map((e) => `${e.name}: ${e.error}`).join(" "));
+      clearPdfResult();
+
+      // Add placeholders first, then enhance sequentially to keep browser memory usage low
+      const staged = valid.map((f) => ({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file: f,
+        initialUrl: URL.createObjectURL(f),
+      }));
+
+      setImages((prev) => [
+        ...prev,
+        ...staged.map((s) => ({
+          id: s.id,
+          name: s.file.name,
+          size: s.file.size,
+          status: "processing" as const,
+          cropped: false,
+          width: 0,
+          height: 0,
+          previewUrl: s.initialUrl,
+        })),
+      ]);
+
+      for (const s of staged) {
+        try {
+          const enhanced = await processUploadedImageClient(s.file);
+          if (enhanced.thumbnailUrl) {
+            URL.revokeObjectURL(s.initialUrl);
+          }
+          setImages((prev) =>
+            prev.map((item) =>
+              item.id === s.id
+                ? {
+                    ...item,
+                    status: "ready",
+                    cropped: enhanced.cropped,
+                    width: enhanced.width,
+                    height: enhanced.height,
+                    note: enhanced.note,
+                    jpegBytes: enhanced.jpegBytes,
+                    previewUrl: enhanced.thumbnailUrl || item.previewUrl,
+                  }
+                : item
+            )
+          );
+        } catch (err) {
+          const msg =
+            err instanceof ProcessingError
+              ? err.message
+              : "This image could not be processed.";
+          setImages((prev) =>
+            prev.map((item) =>
+              item.id === s.id ? { ...item, status: "error", error: msg } : item
+            )
+          );
         }
-        const added: LocalImageCard[] = res.images.map((img, i) => ({
-          ...img,
-          localPreviewUrl: localUrls[i],
-        }));
-        setImages((prev) => [...prev, ...added]);
-        setJob(null);
-      } catch (err) {
-        localUrls.forEach((u) => URL.revokeObjectURL(u));
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Could not upload image(s). Please check your connection and try again."
-        );
-      } finally {
-        setUploading(false);
-        setUploadPct(0);
       }
     },
-    [session]
+    [clearPdfResult]
   );
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -326,84 +338,70 @@ export function ImageToPdfWorkspace() {
     setImages((items) => arrayMove(items, from, to));
   };
 
-  const removeImage = async (id: string) => {
+  const removeImage = (id: string) => {
     const target = images.find((i) => i.id === id);
-    if (target?.localPreviewUrl) URL.revokeObjectURL(target.localPreviewUrl);
+    if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
     setImages((prev) => prev.filter((i) => i.id !== id));
-    if (session) {
-      await removeSessionImage(session, id).catch(() => {});
-    }
   };
 
   const handleConvert = async () => {
-    if (!session || images.length === 0) return;
+    if (images.length === 0) return;
     setError(null);
     setConverting(true);
-    setJob(null);
+    setProgress(5);
+    setStage("Building A4 PDF...");
+    clearPdfResult();
+
     try {
-      const { job_id } = await convertImagesToPdf(
-        session,
-        images.map((i) => i.id)
-      );
-      const poll = async () => {
-        try {
-          const status = await getJobStatus(job_id);
-          setJob(status);
-          if (status.status === "done") {
-            setConverting(false);
-            return;
-          }
-          if (status.status === "error") {
-            setError(status.error || "Could not create PDF.");
-            setConverting(false);
-            return;
-          }
-          jobPollRef.current = window.setTimeout(poll, 350);
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "Lost connection while creating PDF.");
-          setConverting(false);
-        }
-      };
-      poll();
+      const readyItems = images
+        .filter((i) => i.status === "ready" && i.jpegBytes)
+        .map((i) => ({ jpegBytes: i.jpegBytes!, name: i.name }));
+      const output = await buildImagesPdfClient(readyItems, (pct, stg) => {
+        setProgress(pct);
+        setStage(stg);
+      });
+      const url = URL.createObjectURL(output.blob);
+      setPdfResult(output);
+      setDownloadUrl(url);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start PDF creation.");
+      setError(
+        err instanceof ProcessingError
+          ? err.message
+          : "Could not create PDF from the uploaded images."
+      );
+    } finally {
       setConverting(false);
     }
   };
 
   const handleReset = () => {
-    if (imagePollRef.current !== null) window.clearTimeout(imagePollRef.current);
-    if (jobPollRef.current !== null) window.clearTimeout(jobPollRef.current);
     images.forEach((i) => {
-      if (i.localPreviewUrl) URL.revokeObjectURL(i.localPreviewUrl);
+      if (i.previewUrl) URL.revokeObjectURL(i.previewUrl);
     });
-    if (session) void clearImageSession(session);
-    if (job?.id) void deleteJob(job.id);
-    setSession(null);
+    clearPdfResult();
     setImages([]);
-    setJob(null);
     setError(null);
     setConverting(false);
+    setProgress(0);
     if (inputRef.current) inputRef.current.value = "";
   };
 
+  const anyProcessing = images.some((i) => i.status === "processing");
   const readyToConvert =
-    Boolean(session) &&
     images.length > 0 &&
-    !uploading &&
     !converting &&
     !anyProcessing &&
-    images.every((i) => i.status === "ready");
+    images.every((i) => i.status === "ready" && Boolean(i.jpegBytes));
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
       {/* Top-left Back Navigation */}
       <div className="mb-5 flex flex-wrap items-center gap-2.5">
         <BackLink label="Back to All Categories" href="/" accent="image" />
-        {job?.status === "done" && (
+        {pdfResult && (
           <BackLink
             label="Back to Image to PDF"
-            onClick={() => setJob(null)}
+            onClick={clearPdfResult}
             accent="image"
           />
         )}
@@ -442,7 +440,7 @@ export function ImageToPdfWorkspace() {
       )}
 
       {/* Result state */}
-      {job?.status === "done" && job.result ? (
+      {pdfResult && downloadUrl ? (
         <div className="mt-8 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-xs">
           <div
             className="mx-auto flex h-12 w-12 items-center justify-center rounded-full"
@@ -454,15 +452,15 @@ export function ImageToPdfWorkspace() {
             Your PDF is ready
           </h2>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            {job.result.filename} &middot; {formatBytes(job.result.size)} &middot;{" "}
-            {String(job.result.details.pages ?? images.length)} page
-            {Number(job.result.details.pages ?? images.length) === 1 ? "" : "s"} (A4)
+            {pdfResult.filename} &middot; {formatBytes(pdfResult.blob.size)} &middot;{" "}
+            {String(pdfResult.details.pages ?? images.length)} page
+            {Number(pdfResult.details.pages ?? images.length) === 1 ? "" : "s"} (A4)
           </p>
 
           <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
-              href={jobDownloadUrl(job.id)}
-              download={job.result.filename}
+              href={downloadUrl}
+              download={pdfResult.filename}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 sm:w-auto"
               style={{ backgroundColor: ACCENT }}
             >
@@ -501,28 +499,23 @@ export function ImageToPdfWorkspace() {
             className="flex h-14 w-14 items-center justify-center rounded-2xl"
             style={{ backgroundColor: ACCENT_SOFT, color: ACCENT }}
           >
-            {uploading ? (
-              <Loader2 className="h-7 w-7 animate-spin" />
-            ) : (
-              <ImagePlus className="h-7 w-7" />
-            )}
+            <ImagePlus className="h-7 w-7" />
           </div>
 
           <h2 className="mt-5 text-lg font-semibold text-[var(--text)]">
-            {uploading ? `Uploading... ${uploadPct}%` : "Upload Your First Image"}
+            Upload Your First Image
           </h2>
           <p className="mt-1.5 text-sm text-[var(--text-muted)]">
             Drag and drop images here, or browse from your device.
           </p>
           <p className="mt-1 text-xs text-[var(--text-subtle)]">
-            Supported formats: JPG, JPEG, PNG, WEBP &middot; Automatically scanned and enhanced
+            Supported formats: JPG, JPEG, PNG, WEBP &middot; Automatically scanned and enhanced in your browser
           </p>
 
           <button
             type="button"
-            disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="mt-6 inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             style={{ backgroundColor: ACCENT }}
           >
             <span>Choose Images</span>
@@ -555,7 +548,7 @@ export function ImageToPdfWorkspace() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={uploading || converting}
+                disabled={converting}
                 onClick={() => inputRef.current?.click()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-40"
               >
@@ -564,7 +557,7 @@ export function ImageToPdfWorkspace() {
               </button>
               <button
                 type="button"
-                disabled={uploading || converting}
+                disabled={converting}
                 onClick={handleReset}
                 className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40"
               >
@@ -587,7 +580,6 @@ export function ImageToPdfWorkspace() {
                   <SortableImageCard
                     key={item.id}
                     item={item}
-                    session={session!}
                     index={idx}
                     total={images.length}
                     onMove={moveImage}
@@ -601,21 +593,12 @@ export function ImageToPdfWorkspace() {
             {/* + Add More Images tile */}
             <button
               type="button"
-              disabled={uploading || converting}
+              disabled={converting}
               onClick={() => inputRef.current?.click()}
               className="flex aspect-[3/4] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/50 p-4 text-center text-[var(--text-muted)] transition-colors hover:border-[#A855F7] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] disabled:opacity-40"
             >
-              {uploading ? (
-                <>
-                  <Loader2 className="h-6 w-6 animate-spin text-[#A855F7]" />
-                  <span className="mt-2 text-xs font-medium">Uploading {uploadPct}%</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="h-6 w-6" />
-                  <span className="mt-2 text-xs font-semibold">+ Add More Images</span>
-                </>
-              )}
+              <Plus className="h-6 w-6" />
+              <span className="mt-2 text-xs font-semibold">+ Add More Images</span>
             </button>
           </div>
 
@@ -625,15 +608,15 @@ export function ImageToPdfWorkspace() {
               <div className="flex items-center justify-between text-xs font-medium text-[var(--text)]">
                 <span className="inline-flex items-center gap-2">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{job?.stage || "Creating PDF..."}</span>
+                  <span>{stage}</span>
                 </span>
-                <span>{job?.progress != null ? `${Math.round(job.progress)}%` : ""}</span>
+                <span>{Math.round(progress)}%</span>
               </div>
               <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--border)]">
                 <div
                   className="h-full rounded-full transition-all duration-200"
                   style={{
-                    width: `${job?.progress != null ? Math.max(8, job.progress) : 15}%`,
+                    width: `${Math.max(8, progress)}%`,
                     backgroundColor: ACCENT,
                   }}
                 />

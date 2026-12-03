@@ -33,18 +33,11 @@ import {
   Trash2,
   UploadCloud,
 } from "lucide-react";
-import {
-  ApiError,
-  JobStatus,
-  MAX_UPLOAD_BYTES,
-  deleteJob,
-  getJobStatus,
-  jobDownloadUrl,
-  submitToolJob,
-} from "@/lib/api";
+import { MAX_UPLOAD_BYTES } from "@/lib/api";
 import { formatBytes, hasAllowedExtension } from "@/lib/format";
 import { ToolMeta, getCategory } from "@/lib/tools";
 import { BackLink } from "@/components/BackLink";
+import { ProcessedOutput, ProcessingError, runClientTool } from "@/lib/processors";
 
 interface QueuedFile {
   uid: string;
@@ -161,28 +154,33 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
   const [files, setFiles] = useState<QueuedFile[]>([]);
   const [draggingOver, setDraggingOver] = useState(false);
   const [level, setLevel] = useState<"low" | "recommended" | "high">("recommended");
-  const [mode, setMode] = useState<"editable" | "layout">("editable");
 
-  const [phase, setPhase] = useState<"idle" | "uploading" | "processing" | "done" | "error">("idle");
-  const [uploadPct, setUploadPct] = useState(0);
-  const [job, setJob] = useState<JobStatus | null>(null);
+  const [phase, setPhase] = useState<"idle" | "processing" | "done" | "error">("idle");
+  const [progress, setProgress] = useState(0);
+  const [stage, setStage] = useState("Processing...");
+  const [result, setResult] = useState<ProcessedOutput | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const pollTimer = useRef<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const clearPoll = () => {
-    if (pollTimer.current !== null) {
-      window.clearTimeout(pollTimer.current);
-      pollTimer.current = null;
-    }
-  };
+  // Clean up object URL on unmount or replacement
+  useEffect(() => {
+    return () => {
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    };
+  }, [downloadUrl]);
 
-  useEffect(() => clearPoll, []);
+  const clearResult = useCallback(() => {
+    setDownloadUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setResult(null);
+  }, []);
 
   const addFiles = useCallback(
     (incoming: FileList | File[]) => {
@@ -220,15 +218,15 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
         setFiles([valid[0]]);
       }
       setPhase("idle");
-      setJob(null);
+      clearResult();
     },
-    [tool.acceptLabels, tool.extensions, tool.multiple]
+    [tool.acceptLabels, tool.extensions, tool.multiple, clearResult]
   );
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDraggingOver(false);
-    if (phase === "uploading" || phase === "processing") return;
+    if (phase === "processing") return;
     addFiles(e.dataTransfer.files);
   };
 
@@ -250,29 +248,6 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
     setFiles((items) => items.filter((i) => i.uid !== uid));
   };
 
-  const pollJob = useCallback((jobId: string) => {
-    const tick = async () => {
-      try {
-        const status = await getJobStatus(jobId);
-        setJob(status);
-        if (status.status === "done") {
-          setPhase("done");
-          return;
-        }
-        if (status.status === "error") {
-          setError(status.error || "Processing failed. Please try again.");
-          setPhase("error");
-          return;
-        }
-        pollTimer.current = window.setTimeout(tick, 400);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Lost connection while checking status.");
-        setPhase("error");
-      }
-    };
-    tick();
-  }, []);
-
   const handleProcess = async () => {
     setError(null);
     if (files.length === 0) {
@@ -284,48 +259,49 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
       return;
     }
 
-    clearPoll();
-    setPhase("uploading");
-    setUploadPct(0);
-    setJob(null);
+    clearResult();
+    setPhase("processing");
+    setProgress(5);
+    setStage("Preparing file(s)...");
 
     try {
-      const { job_id } = await submitToolJob(
+      const output = await runClientTool(
         tool.id,
         files.map((f) => f.file),
-        {
-          level: tool.hasLevels ? level : undefined,
-          mode: tool.hasModeOption ? mode : undefined,
-        },
-        (pct) => setUploadPct(pct)
+        { level: tool.hasLevels ? level : undefined },
+        (pct, stg) => {
+          setProgress(pct);
+          setStage(stg);
+        }
       );
-      setPhase("processing");
-      pollJob(job_id);
+      const url = URL.createObjectURL(output.blob);
+      setResult(output);
+      setDownloadUrl(url);
+      setPhase("done");
     } catch (err) {
       const msg =
-        err instanceof ApiError
+        err instanceof ProcessingError
           ? err.message
-          : "Could not upload your file. Please check your connection and try again.";
+          : err instanceof Error
+          ? err.message
+          : "Something went wrong while processing your file.";
       setError(msg);
       setPhase("error");
     }
   };
 
   const handleReset = () => {
-    clearPoll();
-    if (job?.id) {
-      void deleteJob(job.id);
-    }
+    clearResult();
     setFiles([]);
     setPhase("idle");
-    setUploadPct(0);
-    setJob(null);
+    setProgress(0);
+    setStage("Processing...");
     setError(null);
     if (inputRef.current) inputRef.current.value = "";
   };
 
-  const busy = phase === "uploading" || phase === "processing";
-  const details = job?.result?.details ?? {};
+  const busy = phase === "processing";
+  const details = result?.details ?? {};
   const isCompression = tool.category === "compress";
   const origSize = typeof details.original_size === "number" ? details.original_size : null;
   const compSize = typeof details.compressed_size === "number" ? details.compressed_size : null;
@@ -390,7 +366,7 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
 
       {/* Main card */}
       <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs sm:p-8">
-        {phase === "done" && job?.result ? (
+        {phase === "done" && result && downloadUrl ? (
           /* Success view */
           <div className="text-center">
             <div
@@ -403,7 +379,7 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
               Your {tool.outputLabel} is ready
             </h2>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              {job.result.filename} &middot; {formatBytes(job.result.size)}
+              {result.filename} &middot; {formatBytes(result.blob.size)}
             </p>
 
             {/* Compression stats */}
@@ -439,7 +415,7 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
               </div>
             )}
 
-            {/* Honest note / limitations from backend */}
+            {/* Honest note / limitations */}
             {resultNote && (
               <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-3.5 text-left text-xs text-[var(--text-muted)]">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-subtle)]" />
@@ -449,13 +425,21 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
 
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <a
-                href={jobDownloadUrl(job.id)}
-                download={job.result.filename}
+                href={downloadUrl}
+                download={result.filename}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-90 sm:w-auto"
                 style={{ backgroundColor: category.accent }}
               >
                 <Download className="h-4 w-4" />
-                <span>Download {tool.category === "convert" ? "Converted" : tool.category === "merge" ? "Merged" : "Compressed"} File</span>
+                <span>
+                  Download{" "}
+                  {tool.category === "convert"
+                    ? "Converted"
+                    : tool.category === "merge"
+                    ? "Merged"
+                    : "Compressed"}{" "}
+                  File
+                </span>
               </a>
 
               <button
@@ -471,7 +455,6 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
         ) : (
           /* Upload + Options + Progress view */
           <>
-            {/* Dropzone */}
             {files.length === 0 ? (
               <div
                 onDragOver={(e) => {
@@ -499,7 +482,7 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
                   {tool.multiple ? "Drop your files here" : "Drop your file here"}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Supported: {tool.acceptLabels.join(", ")} &middot; Max 50 MB per file
+                  Supported: {tool.acceptLabels.join(", ")} &middot; Max 50 MB per file &middot; Processed locally in your browser
                 </p>
                 <button
                   type="button"
@@ -511,7 +494,6 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
                 </button>
               </div>
             ) : (
-              /* Selected file(s) list */
               <div>
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-[var(--text)]">
@@ -632,71 +614,21 @@ export function ToolWorkspace({ tool }: { tool: ToolMeta }) {
                   </div>
                 )}
 
-                {/* Conversion mode option for Word->PPTX and PPTX->Word */}
-                {tool.hasModeOption && tool.modeLabels && (
-                  <div className="mt-6">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
-                      Conversion Mode
-                    </p>
-                    <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-                      {(["editable", "layout"] as const).map((key) => {
-                        const selected = mode === key;
-                        const info = tool.modeLabels![key];
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setMode(key)}
-                            className={`rounded-xl border p-3.5 text-left transition-all ${
-                              selected
-                                ? "bg-[var(--bg-subtle)] shadow-xs"
-                                : "border-[var(--border)] hover:bg-[var(--surface-hover)]"
-                            }`}
-                            style={{
-                              borderColor: selected ? category.accent : undefined,
-                            }}
-                          >
-                            <p className="text-sm font-semibold text-[var(--text)]">{info.label}</p>
-                            <p className="mt-1 text-xs text-[var(--text-muted)]">{info.detail}</p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 {/* Real progress indicator */}
                 {busy && (
                   <div className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4">
                     <div className="flex items-center justify-between text-xs font-medium text-[var(--text)]">
                       <span className="inline-flex items-center gap-2">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>
-                          {phase === "uploading"
-                            ? "Uploading file(s)..."
-                            : job?.stage || "Processing..."}
-                        </span>
+                        <span>{stage}</span>
                       </span>
-                      <span>
-                        {phase === "uploading"
-                          ? `${uploadPct}%`
-                          : job?.progress != null
-                          ? `${Math.round(job.progress)}%`
-                          : ""}
-                      </span>
+                      <span>{Math.round(progress)}%</span>
                     </div>
                     <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--border)]">
                       <div
                         className="h-full rounded-full transition-all duration-200"
                         style={{
-                          width: `${
-                            phase === "uploading"
-                              ? uploadPct
-                              : job?.progress != null
-                              ? Math.max(4, job.progress)
-                              : 15
-                          }%`,
+                          width: `${Math.max(5, progress)}%`,
                           backgroundColor: category.accent,
                         }}
                       />

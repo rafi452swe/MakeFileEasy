@@ -124,11 +124,22 @@ npm run build
 
 ---
 
+## Architecture (Browser-First + Netlify Free + Optional Render Free)
+
+MakeFileEasy processes all 13 document & image tools **directly in the user's browser** using `pdf-lib`, `pdfjs-dist`, `jszip`, `docx`, `pptxgenjs`, and HTML5 Canvas — so the website works **100% on Netlify Free (\$0/month)** with zero server upload latency, zero cold starts, and complete privacy (files never leave the user's device).
+
+- **Frontend Hosting**: **Netlify Free** (`netlify.toml` + `@netlify/plugin-nextjs`), which also runs **Google OAuth + Guest Access** via NextAuth.js serverless functions.
+- **Optional Python Backend (`backend/`)**: Preserved in this repository with `backend/Dockerfile` and `render.yaml` (`plan: free`) for optional Render Free deployment if you ever want server-side LibreOffice/Ghostscript processing.
+
+### Client-Side Conversion Fidelity Notes
+
+- **Full fidelity in browser**: `Merge PDF`, `Image to PDF` (automatic scan & enhancement), `Compress PDF` (JPEG XObjects + object streams + metadata stripping), `Compress Word (.docx)`, `Compress PowerPoint (.pptx)`, `Merge Word (.docx)`, `Merge PowerPoint (.pptx)`, `Word (.docx) → PPTX`, `PowerPoint (.pptx) → Word`, `PDF → Word`, and `PDF → PPTX`.
+- **Best-effort in browser**: `Word (.docx) → PDF` and `PowerPoint (.pptx) → PDF` produce genuine selectable-text PDFs with headings, text, tables, and images, and clearly inform users that custom Office fonts, themes, SmartArt, and exact pagination are simplified.
+- **Legacy binary `.doc` / `.ppt` files**: Detected via OLE2 magic bytes and clearly rejected with instructions to re-save as `.docx` / `.pptx`.
+
 ## Deployment
 
-Netlify hosts the Next.js frontend. Because LibreOffice, Ghostscript, and OpenCV require a long-running container environment, the FastAPI backend is deployed separately via Docker (Render, Railway, or any Docker VPS).
-
-### 1. Push to GitHub
+### 1. Deploy the Frontend to Netlify Free (Required)
 
 ```bash
 git init
