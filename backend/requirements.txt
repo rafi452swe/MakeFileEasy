@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic-settings
+pymupdf
+pypdf
+pdf2docx
+python-docx
+python-pptx
+docxcompose
+pillow
+opencv-python-headless
+numpy

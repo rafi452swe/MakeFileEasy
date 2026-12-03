@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #ffffff;
+  --bg-subtle: #f8f9fb;
+  --surface: #ffffff;
+  --surface-hover: #f4f6f9;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --top-bar: #111827;
+  --text: #0f172a;
+  --text-muted: #526071;
+  --text-subtle: #7c8798;
+  --accent-convert: #3985dc;
+  --accent-merge: #f97316;
+  --accent-compress: #16a34a;
+  --accent-image: #a855f7;
+}
+
+.dark {
+  --bg: #0b0d11;
+  --bg-subtle: #101319;
+  --surface: #131720;
+  --surface-hover: #191f2b;
+  --border: #232936;
+  --border-strong: #323a4b;
+  --top-bar: #050608;
+  --text: #f3f5f8;
+  --text-muted: #9aa4b2;
+  --text-subtle: #6e7889;
+  --accent-convert: #4d97ea;
+  --accent-merge: #fb8532;
+  --accent-compress: #22c55e;
+  --accent-image: #b774fa;
+}
+
+html {
+  color-scheme: light;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  transition: background-color 180ms ease, color 180ms ease;
+  overflow-x: hidden;
+}
+
+*,
+*::before,
+*::after {
+  border-color: var(--border);
+}
+
+@keyframes fadeSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-dropdown {
+  animation: fadeSlideDown 140ms ease-out;
+}
