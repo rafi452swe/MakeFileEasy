@@ -53,7 +53,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="MakeFileEasy API", version=__version__, lifespan=lifespan,
-                  docs_url=None if settings.app_env == "production" else "/docs", redoc_url=None)
+                  docs_url="/docs", redoc_url=None)
 
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(
